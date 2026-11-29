@@ -216,8 +216,7 @@ public sealed unsafe class MapTracker : IDisposable
 
     public static void SetFlag(MapLocation location)
     {
-        AgentMap.Instance()->SetFlagMapMarker(location.Territory, location.Map, location.Position,
-            location.IsParty ? PARTY_CHEST_ICON : 60354);
+        AgentMap.Instance()->SetFlagMapMarker(location.Territory, location.Map, location.Position);
     }
 
     private void ResetMapMarkers(AgentMap* agent)

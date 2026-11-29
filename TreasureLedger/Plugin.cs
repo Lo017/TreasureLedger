@@ -20,6 +20,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly ICommandManager commands;
     private readonly IChatGui chat;
     private readonly IClientState client;
+    private readonly IPartyList partyList;
     private readonly IFramework framework;
     private readonly IPluginLog log;
     private readonly IDutyState duty;
@@ -30,12 +31,13 @@ public sealed class Plugin : IDalamudPlugin
 
     public Plugin(IDalamudPluginInterface pluginInterface, ICommandManager commands, IChatGui chat, IClientState client,
         IFramework framework, IDataManager data, IGameGui gameInterface, IGameInteropProvider interop, IPluginLog log,
-        IDutyState duty)
+        IDutyState duty, IPartyList partyList, IAetheryteList aetherytes, ICondition condition, IObjectTable objects)
     {
         this.pluginInterface = pluginInterface;
         this.commands = commands;
         this.chat = chat;
         this.client = client;
+        this.partyList = partyList;
         this.framework = framework;
         this.log = log;
         this.duty = duty;
@@ -84,6 +86,8 @@ public sealed class Plugin : IDalamudPlugin
 
         notifications = new NotificationService(Configuration, chat, log);
         Maps = new MapTracker(Configuration, data, gameInterface, interop, log, notifications, Diagnostics);
+        Travel = new MapTravelService(Configuration, pluginInterface, client, aetherytes, condition, objects, chat,
+            log);
         mapReader = new TreasureMapReader(Diagnostics);
         mainWindow = new MainWindow(this);
         windows.AddWindow(mainWindow);
@@ -113,6 +117,11 @@ public sealed class Plugin : IDalamudPlugin
     }
 
     public DiagnosticService Diagnostics
+    {
+        get;
+    }
+
+    public MapTravelService Travel
     {
         get;
     }
@@ -223,6 +232,9 @@ public sealed class Plugin : IDalamudPlugin
                 mainWindow.RequestedTab = "掉落统计";
                 mainWindow.IsOpen = true;
                 return;
+            case ["toflag"]:
+                Travel.Start();
+                return;
             case ["team", "on" or "off" or "switch"]:
                 Configuration.AllowPartyMessages = parts[1] == "on" ||
                                                    parts[1] == "switch" && !Configuration.AllowPartyMessages;
@@ -263,6 +275,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         notifications.Update();
         Maps.Update(client.IsLoggedIn);
+        Travel.Update();
         if (client.IsLoggedIn && mapReader.Update(Configuration.Session))
         {
             Save();
@@ -379,7 +392,7 @@ public sealed class Plugin : IDalamudPlugin
             }
 
             var text = message.OriginalMessage.ExtractText();
-            var applied = TreasureParser.Apply(Configuration.Session, text);
+            var applied = TreasureParser.Apply(Configuration.Session, text, partyList.Length <= 1);
             if (Configuration.DebugEnabled &&
                 (Configuration.Session.Active || TreasureRules.IsDungeon(client.TerritoryType)))
             {
@@ -424,6 +437,7 @@ public sealed class Plugin : IDalamudPlugin
                                        /tledger start | stop → 开始/结束挖宝记录
                                        /tledger report → 显示本次挖宝掉落统计
                                        /tledger door → 随机选门
+                                       /tledger toflag → 传送至旗标附近，可在设置中启用自动寻路
                                        /tledger team on | off | switch → 发送消息到小队开/关/切换
                                        /tledger yan → 在当前掉落列表里添加 99 个羊角笛
                                        """;

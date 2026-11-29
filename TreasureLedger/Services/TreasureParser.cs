@@ -6,7 +6,7 @@ namespace TreasureLedger.Services;
 
 public static partial class TreasureParser
 {
-    public static bool Apply(Session session, string text)
+    public static bool Apply(Session session, string text, bool isSolo)
     {
         if (!session.Active)
         {
@@ -58,13 +58,19 @@ public static partial class TreasureParser
         }
 
         var loot = LootPattern().Match(text);
+        var isDirect = !loot.Success;
+        if (isDirect)
+        {
+            loot = DirectLootPattern().Match(text);
+        }
+
         if (!loot.Success)
         {
             return false;
         }
 
         var count = loot.Groups[2].Success ? int.Parse(loot.Groups[2].Value, CultureInfo.InvariantCulture) : 1;
-        return session.RecordLoot(loot.Groups[1].Value.Trim('“', '”', ' ', '\uE0BB'), count);
+        return session.RecordLoot(loot.Groups[1].Value.Trim('“', '”', ' ', '\uE0BB'), count, isDirect, isSolo);
     }
 
     [GeneratedRegex(@"打开了通往第([一二三四五六七八九\d]+)区的大门")]
@@ -75,4 +81,7 @@ public static partial class TreasureParser
 
     [GeneratedRegex(@"^获得了新的战利品[\s\uE0BB]*(.+?)(?:×(\d{1,4}))?。$")]
     private static partial Regex LootPattern();
+
+    [GeneratedRegex(@"^.+?获得了“[\s\uE0BB]*(.+?)”(?:×(\d{1,4}))?。$")]
+    private static partial Regex DirectLootPattern();
 }

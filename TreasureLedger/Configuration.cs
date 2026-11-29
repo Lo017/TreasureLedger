@@ -48,6 +48,12 @@ public sealed class Configuration : IPluginConfiguration
         set;
     }
 
+    public bool NavigateAfterTeleport
+    {
+        get;
+        set;
+    }
+
     public string FlagTemplate
     {
         get;

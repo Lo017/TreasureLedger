@@ -1,0 +1,294 @@
+using System.Numerics;
+using Dalamud.Game.ClientState.Conditions;
+using Dalamud.Plugin;
+using Dalamud.Plugin.Ipc;
+using Dalamud.Plugin.Services;
+using FFXIVClientStructs.FFXIV.Client.Game;
+using FFXIVClientStructs.FFXIV.Client.Game.UI;
+using FFXIVClientStructs.FFXIV.Client.UI.Agent;
+using Level = Lumina.Excel.Sheets.Level;
+
+namespace TreasureLedger.Maps;
+
+public sealed unsafe class MapTravelService
+{
+    private readonly Configuration configuration;
+    private readonly IClientState client;
+    private readonly IAetheryteList aetherytes;
+    private readonly ICondition condition;
+    private readonly IObjectTable objects;
+    private readonly IChatGui chat;
+    private readonly IPluginLog log;
+    private readonly ICallGateSubscriber<bool> navigationReady;
+    private readonly ICallGateSubscriber<Vector3?> flagToPoint;
+    private readonly ICallGateSubscriber<Vector3, bool, bool> moveTo;
+    private readonly ICallGateSubscriber<bool> pathRunning;
+    private readonly ICallGateSubscriber<bool> pathfinding;
+    private Action? pendingStart;
+    private MapLocation? destination;
+    private MapTravelStage stage;
+    private bool sawLoading;
+    private DateTimeOffset expiresAt;
+    private DateTimeOffset nextUpdate;
+
+    public MapTravelService(Configuration configuration, IDalamudPluginInterface pluginInterface, IClientState client,
+        IAetheryteList aetherytes, ICondition condition, IObjectTable objects, IChatGui chat, IPluginLog log)
+    {
+        this.configuration = configuration;
+        this.client = client;
+        this.aetherytes = aetherytes;
+        this.condition = condition;
+        this.objects = objects;
+        this.chat = chat;
+        this.log = log;
+        navigationReady = pluginInterface.GetIpcSubscriber<bool>("vnavmesh.Nav.IsReady");
+        flagToPoint = pluginInterface.GetIpcSubscriber<Vector3?>("vnavmesh.Query.Mesh.FlagToPoint");
+        moveTo = pluginInterface.GetIpcSubscriber<Vector3, bool, bool>("vnavmesh.SimpleMove.PathfindAndMoveTo");
+        pathRunning = pluginInterface.GetIpcSubscriber<bool>("vnavmesh.Path.IsRunning");
+        pathfinding = pluginInterface.GetIpcSubscriber<bool>("vnavmesh.SimpleMove.PathfindInProgress");
+    }
+
+    private bool NavigationAvailable =>
+        navigationReady.HasFunction && flagToPoint.HasFunction && moveTo.HasFunction && pathRunning.HasFunction &&
+        pathfinding.HasFunction;
+
+    public void Start(MapLocation? location = null)
+    {
+        Interlocked.Exchange(ref pendingStart, () => Begin(location));
+    }
+
+    private void Begin(MapLocation? location)
+    {
+        destination = null;
+        try
+        {
+            if (!client.IsLoggedIn || objects.LocalPlayer is null || condition[ConditionFlag.BetweenAreas] ||
+                condition[ConditionFlag.BetweenAreas51])
+            {
+                Stop("请在地图载入完成后使用前往。");
+                return;
+            }
+
+            if (location is null)
+            {
+                var map = AgentMap.Instance();
+                if (map->FlagMarkerCount == 0)
+                {
+                    Stop("请先设置地图旗标。");
+                    return;
+                }
+
+                var flag = map->FlagMapMarkers[0];
+                location = new MapLocation(flag.TerritoryId, flag.MapId, string.Empty,
+                    new Vector3(flag.XFloat, 0, flag.YFloat), default);
+            }
+
+            if (configuration.NavigateAfterTeleport)
+            {
+                if (!NavigationAvailable)
+                {
+                    Stop("自动寻路需要安装并启用 vnavmesh。");
+                    return;
+                }
+
+                if (pathRunning.InvokeFunc() || pathfinding.InvokeFunc())
+                {
+                    Stop("vnavmesh 正在寻路，请停止后再前往新的位置。");
+                    return;
+                }
+            }
+
+            var telepo = Telepo.Instance();
+            telepo->UpdateAetheryteList();
+            var distance = float.MaxValue;
+            uint destinationAetheryte = 0;
+            byte subIndex = 0;
+            foreach (var entry in aetherytes)
+            {
+                if (entry.TerritoryId != location.Territory || entry.IsSharedHouse || entry.IsApartment)
+                {
+                    continue;
+                }
+
+                var aetheryte = entry.AetheryteData.Value;
+                if (!aetheryte.IsAetheryte)
+                {
+                    continue;
+                }
+
+                foreach (var position in aetheryte.Level.Select(level => level.ValueNullable).OfType<Level>()
+                             .Where(position => position.Map.RowId == location.Map))
+                {
+                    var candidate = Vector2.DistanceSquared(new Vector2(position.X, position.Z),
+                        new Vector2(location.Position.X, location.Position.Z));
+                    if (candidate >= distance)
+                    {
+                        continue;
+                    }
+
+                    distance = candidate;
+                    destinationAetheryte = entry.AetheryteId;
+                    subIndex = entry.SubIndex;
+                }
+            }
+
+            if (destinationAetheryte == 0)
+            {
+                Stop("目标地图中没有可传送的已解锁水晶。");
+                return;
+            }
+
+            MapTracker.SetFlag(location);
+            if (!telepo->Teleport(destinationAetheryte, subIndex))
+            {
+                Stop("当前无法传送，请确认角色状态与传送费用。");
+                return;
+            }
+
+            if (!configuration.NavigateAfterTeleport)
+            {
+                return;
+            }
+
+            destination = location;
+            stage = MapTravelStage.Teleporting;
+            sawLoading = false;
+            expiresAt = DateTimeOffset.UtcNow.AddSeconds(60);
+        }
+        catch (Exception exception)
+        {
+            log.Error(exception, "开始前往宝图位置时出错");
+            Stop("前往失败，详情见插件日志。");
+        }
+    }
+
+    public void Update()
+    {
+        Interlocked.Exchange(ref pendingStart, null)?.Invoke();
+        if (destination is not
+            {
+            } target)
+        {
+            return;
+        }
+
+        try
+        {
+            var now = DateTimeOffset.UtcNow;
+            if (now >= expiresAt)
+            {
+                Stop("等待传送或寻路超时，请重新点击前往。");
+                return;
+            }
+
+            if (!configuration.NavigateAfterTeleport)
+            {
+                destination = null;
+                return;
+            }
+
+            var loading = condition[ConditionFlag.BetweenAreas] || condition[ConditionFlag.BetweenAreas51];
+            if (stage == MapTravelStage.Teleporting)
+            {
+                sawLoading |= loading;
+                if (!sawLoading || loading || !client.IsLoggedIn || objects.LocalPlayer is null)
+                {
+                    return;
+                }
+
+                stage = MapTravelStage.WaitingForNavigation;
+                expiresAt = now.AddMinutes(2);
+                nextUpdate = now.AddMilliseconds(250);
+                return;
+            }
+
+            if (!client.IsLoggedIn || objects.LocalPlayer is null || loading ||
+                client.TerritoryType != target.Territory || client.MapId != target.Map)
+            {
+                Stop("当前位置与前往目标不一致，自动寻路已停止。");
+                return;
+            }
+
+            if (condition[ConditionFlag.InCombat] || condition[ConditionFlag.Unconscious])
+            {
+                Stop("当前角色状态无法自动寻路。");
+                return;
+            }
+
+            if (now < nextUpdate)
+            {
+                return;
+            }
+
+            nextUpdate = now.AddMilliseconds(250);
+            if (!NavigationAvailable)
+            {
+                Stop("自动寻路需要安装并启用 vnavmesh。");
+                return;
+            }
+
+            if (!navigationReady.InvokeFunc() || condition[ConditionFlag.Casting] ||
+                condition[ConditionFlag.MountOrOrnamentTransition])
+            {
+                return;
+            }
+
+            if (pathRunning.InvokeFunc() || pathfinding.InvokeFunc())
+            {
+                Stop("vnavmesh 已开始其他寻路，当前前往已停止。");
+                return;
+            }
+
+            if (!condition[ConditionFlag.Mounted])
+            {
+                if (stage == MapTravelStage.Mounting)
+                {
+                    return;
+                }
+
+                var actions = ActionManager.Instance();
+                if (actions->GetActionStatus(ActionType.GeneralAction, MOUNT_ROULETTE_ACTION) != 0)
+                {
+                    return;
+                }
+
+                if (!actions->UseAction(ActionType.GeneralAction, MOUNT_ROULETTE_ACTION))
+                {
+                    Stop("当前无法召唤坐骑，自动寻路已停止。");
+                    return;
+                }
+
+                stage = MapTravelStage.Mounting;
+                expiresAt = now.AddSeconds(15);
+                return;
+            }
+
+            MapTracker.SetFlag(target);
+            var point = flagToPoint.InvokeFunc();
+            if (point is null || !moveTo.InvokeFunc(point.Value, true))
+            {
+                Stop("vnavmesh 无法为该位置开始寻路。");
+                return;
+            }
+
+            destination = null;
+        }
+        catch (Exception exception)
+        {
+            log.Error(exception, "前往宝图位置时出错");
+            Stop("自动寻路失败，详情见插件日志。");
+        }
+    }
+
+    private void Stop(string message)
+    {
+        destination = null;
+        chat.PrintError($"挖宝账本：{message}");
+    }
+
+    #region 常量
+
+    private const uint MOUNT_ROULETTE_ACTION = 9;
+
+    #endregion
+}
