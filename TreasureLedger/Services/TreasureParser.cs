@@ -6,7 +6,7 @@ namespace TreasureLedger.Services;
 
 public static partial class TreasureParser
 {
-    public static bool Apply(Session session, string text)
+    public static bool Apply(Session session, string text, bool isSolo)
     {
         if (!session.Active)
         {
@@ -58,6 +58,11 @@ public static partial class TreasureParser
         }
 
         var loot = LootPattern().Match(text);
+        if (!loot.Success && isSolo)
+        {
+            loot = DirectLootPattern().Match(text);
+        }
+
         if (!loot.Success)
         {
             return false;
@@ -75,4 +80,7 @@ public static partial class TreasureParser
 
     [GeneratedRegex(@"^获得了新的战利品[\s\uE0BB]*(.+?)(?:×(\d{1,4}))?。$")]
     private static partial Regex LootPattern();
+
+    [GeneratedRegex(@"^.+?获得了“[\s\uE0BB]*(.+?)”(?:×(\d{1,4}))?。$")]
+    private static partial Regex DirectLootPattern();
 }

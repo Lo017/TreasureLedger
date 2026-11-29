@@ -20,6 +20,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly ICommandManager commands;
     private readonly IChatGui chat;
     private readonly IClientState client;
+    private readonly IPartyList partyList;
     private readonly IFramework framework;
     private readonly IPluginLog log;
     private readonly IDutyState duty;
@@ -30,12 +31,13 @@ public sealed class Plugin : IDalamudPlugin
 
     public Plugin(IDalamudPluginInterface pluginInterface, ICommandManager commands, IChatGui chat, IClientState client,
         IFramework framework, IDataManager data, IGameGui gameInterface, IGameInteropProvider interop, IPluginLog log,
-        IDutyState duty)
+        IDutyState duty, IPartyList partyList)
     {
         this.pluginInterface = pluginInterface;
         this.commands = commands;
         this.chat = chat;
         this.client = client;
+        this.partyList = partyList;
         this.framework = framework;
         this.log = log;
         this.duty = duty;
@@ -379,7 +381,7 @@ public sealed class Plugin : IDalamudPlugin
             }
 
             var text = message.OriginalMessage.ExtractText();
-            var applied = TreasureParser.Apply(Configuration.Session, text);
+            var applied = TreasureParser.Apply(Configuration.Session, text, partyList.Length <= 1);
             if (Configuration.DebugEnabled &&
                 (Configuration.Session.Active || TreasureRules.IsDungeon(client.TerritoryType)))
             {
