@@ -86,8 +86,8 @@ public sealed class Plugin : IDalamudPlugin
 
         notifications = new NotificationService(Configuration, chat, log);
         Maps = new MapTracker(Configuration, data, gameInterface, interop, log, notifications, Diagnostics);
-        Travel = new MapTravelService(Configuration, pluginInterface, client, aetherytes, condition, objects, chat,
-            log);
+        Travel = new MapTravelService(Configuration, pluginInterface, client, aetherytes, data, condition, objects,
+            chat, log);
         mapReader = new TreasureMapReader(Diagnostics);
         mainWindow = new MainWindow(this);
         windows.AddWindow(mainWindow);

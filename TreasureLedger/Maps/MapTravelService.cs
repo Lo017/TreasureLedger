@@ -1,4 +1,5 @@
 using System.Numerics;
+using Dalamud.Game.ClientState.Aetherytes;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Ipc;
@@ -6,7 +7,8 @@ using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
-using Level = Lumina.Excel.Sheets.Level;
+using Map = Lumina.Excel.Sheets.Map;
+using MapMarker = Lumina.Excel.Sheets.MapMarker;
 
 namespace TreasureLedger.Maps;
 
@@ -15,6 +17,7 @@ public sealed unsafe class MapTravelService
     private readonly Configuration configuration;
     private readonly IClientState client;
     private readonly IAetheryteList aetherytes;
+    private readonly IDataManager data;
     private readonly ICondition condition;
     private readonly IObjectTable objects;
     private readonly IChatGui chat;
@@ -32,11 +35,13 @@ public sealed unsafe class MapTravelService
     private DateTimeOffset nextUpdate;
 
     public MapTravelService(Configuration configuration, IDalamudPluginInterface pluginInterface, IClientState client,
-        IAetheryteList aetherytes, ICondition condition, IObjectTable objects, IChatGui chat, IPluginLog log)
+        IAetheryteList aetherytes, IDataManager data, ICondition condition, IObjectTable objects, IChatGui chat,
+        IPluginLog log)
     {
         this.configuration = configuration;
         this.client = client;
         this.aetherytes = aetherytes;
+        this.data = data;
         this.condition = condition;
         this.objects = objects;
         this.chat = chat;
@@ -100,46 +105,15 @@ public sealed unsafe class MapTravelService
 
             var telepo = Telepo.Instance();
             telepo->UpdateAetheryteList();
-            var distance = float.MaxValue;
-            uint destinationAetheryte = 0;
-            byte subIndex = 0;
-            foreach (var entry in aetherytes)
-            {
-                if (entry.TerritoryId != location.Territory || entry.IsSharedHouse || entry.IsApartment)
-                {
-                    continue;
-                }
-
-                var aetheryte = entry.AetheryteData.Value;
-                if (!aetheryte.IsAetheryte)
-                {
-                    continue;
-                }
-
-                foreach (var position in aetheryte.Level.Select(level => level.ValueNullable).OfType<Level>()
-                             .Where(position => position.Map.RowId == location.Map))
-                {
-                    var candidate = Vector2.DistanceSquared(new Vector2(position.X, position.Z),
-                        new Vector2(location.Position.X, location.Position.Z));
-                    if (candidate >= distance)
-                    {
-                        continue;
-                    }
-
-                    distance = candidate;
-                    destinationAetheryte = entry.AetheryteId;
-                    subIndex = entry.SubIndex;
-                }
-            }
-
-            if (destinationAetheryte == 0)
+            var aetheryte = FindAetheryte(location);
+            if (aetheryte is null)
             {
                 Stop("目标地图中没有可传送的已解锁水晶。");
                 return;
             }
 
             MapTracker.SetFlag(location);
-            if (!telepo->Teleport(destinationAetheryte, subIndex))
+            if (!telepo->Teleport(aetheryte.AetheryteId, aetheryte.SubIndex))
             {
                 Stop("当前无法传送，请确认角色状态与传送费用。");
                 return;
@@ -278,6 +252,44 @@ public sealed unsafe class MapTravelService
             log.Error(exception, "前往宝图位置时出错");
             Stop("自动寻路失败，详情见插件日志。");
         }
+    }
+
+    private IAetheryteEntry? FindAetheryte(MapLocation location)
+    {
+        var map = data.GetExcelSheet<Map>().GetRow(location.Map);
+        var markers = data.GetSubrowExcelSheet<MapMarker>().GetRow(map.MapMarkerRange);
+        var target = new Vector2(location.Position.X + map.OffsetX, location.Position.Z + map.OffsetY) *
+            (map.SizeFactor / 100f) + new Vector2(1024);
+        var distance = float.MaxValue;
+        IAetheryteEntry? closest = null;
+        foreach (var entry in aetherytes)
+        {
+            if (entry.TerritoryId != location.Territory || entry.IsSharedHouse || entry.IsApartment)
+            {
+                continue;
+            }
+
+            var aetheryte = entry.AetheryteData.Value;
+            if (!aetheryte.IsAetheryte)
+            {
+                continue;
+            }
+
+            foreach (var marker in markers.Where(marker =>
+                         marker.DataType == 3 && marker.DataKey.RowId == entry.AetheryteId))
+            {
+                var candidate = Vector2.DistanceSquared(new Vector2(marker.X, marker.Y), target);
+                if (candidate >= distance)
+                {
+                    continue;
+                }
+
+                distance = candidate;
+                closest = entry;
+            }
+        }
+
+        return closest;
     }
 
     private void Stop(string message)
