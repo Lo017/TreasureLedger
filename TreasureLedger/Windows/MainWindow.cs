@@ -26,6 +26,7 @@ public sealed class MainWindow : Window
     private string recruitmentText = string.Empty;
     private string recruitmentResult = string.Empty;
     private string diagnosticResult = string.Empty;
+    private (uint Mount, string Name)[] mountChoices = [];
     private Session? history;
 
     public MainWindow(Plugin plugin) : base("挖宝账本###TreasureLedger")
@@ -412,7 +413,6 @@ public sealed class MainWindow : Window
             plugin.Save();
         }
 
-        ImGui.TextUnformatted("底薪与奖金按每人计算；本趟不足约定图数时仍按设定底薪结算。");
         if (ImGui.CollapsingHeader("掉落奖金", ImGuiTreeNodeFlags.DefaultOpen))
         {
             ImGui.SetNextItemWidth(180);
@@ -498,17 +498,15 @@ public sealed class MainWindow : Window
 
         var summary = Payroll.Calculate(session);
         ImGui.Separator();
-        ImGui.TextUnformatted($"打工仔每人工资：{summary.PerWorker:N0} 金币");
-        ImGui.TextUnformatted($"每人底薪 {summary.BasePay:N0} + 累计奖金 {summary.Bonus:N0}");
+        ImGui.TextUnformatted($"打工工资：{summary.PerWorker:N0} 金币");
         if (session.Pay.TankExtraPayEnabled)
         {
-            ImGui.TextUnformatted($"T 加薪后每人工资：{summary.PerTank:N0} 金币（固定加薪 {summary.ExtraPay:N0}）");
+            ImGui.TextUnformatted($"T 位工资：{summary.PerTank:N0} 金币");
         }
 
         if (session.Pay.PassengerFeeEnabled)
         {
-            ImGui.TextUnformatted($"老板应收每个挂件费用：{summary.PerPassenger:N0} 金币");
-            ImGui.TextUnformatted($"每次下底 {session.Pay.PassengerFeePerBottom:N0} × {session.BottomCount} 次");
+            ImGui.TextUnformatted($"挂件应缴：{summary.PerPassenger:N0} 金币");
         }
 
         if (!ImGui.Button("复制结算明细"))
@@ -517,15 +515,15 @@ public sealed class MainWindow : Window
         }
 
         var output = new StringBuilder($"{session.Title}：{session.MapCount} 图，{session.BottomCount} 次下底\n");
-        output.AppendLine($"打工仔每人工资：{summary.PerWorker:N0} 金币（底薪 {summary.BasePay:N0} + 奖金 {summary.Bonus:N0}）");
+        output.AppendLine($"打工工资：{summary.PerWorker:N0} 金币");
         if (session.Pay.TankExtraPayEnabled)
         {
-            output.AppendLine($"T 加薪后每人工资：{summary.PerTank:N0} 金币（固定加薪 {summary.ExtraPay:N0}）");
+            output.AppendLine($"T 位工资：{summary.PerTank:N0} 金币");
         }
 
         if (session.Pay.PassengerFeeEnabled)
         {
-            output.AppendLine($"老板应收每个挂件费用：{summary.PerPassenger:N0} 金币");
+            output.AppendLine($"挂件应缴：{summary.PerPassenger:N0} 金币");
         }
 
         ImGui.SetClipboardText(output.ToString());
@@ -685,6 +683,7 @@ public sealed class MainWindow : Window
         var autoFlag = configuration.AutoFlag;
         var sendFlag = configuration.AutoSendFlag;
         var navigateAfterTeleport = configuration.NavigateAfterTeleport;
+        var travelMount = configuration.TravelMount;
         var flagText = configuration.FlagTemplate;
         var mapMarkers = configuration.ShowMapMarkers;
         var miniMarkers = configuration.ShowMiniMapMarkers;
@@ -700,12 +699,38 @@ public sealed class MainWindow : Window
         var changed = ImGui.Checkbox("解读自己的宝图后自动标旗", ref autoFlag);
         changed |= ImGui.Checkbox("标旗后自动向小队发送位置", ref sendFlag);
         changed |= ImGui.InputText("位置消息模板", ref flagText, 256);
-        ImGui.TextWrapped("模板支持 <flag>；小队发送由窗口顶部的“允许向小队发消息”开关控制。");
         var markersChanged = ImGui.Checkbox("大地图显示宝藏图标", ref mapMarkers);
         markersChanged |= ImGui.Checkbox("小地图显示宝藏图标", ref miniMarkers);
         changed |= markersChanged;
-        changed |= ImGui.Checkbox("传送后自动寻路", ref navigateAfterTeleport);
-        ImGui.TextWrapped("前往默认只传送至目标附近的水晶。自动寻路需要安装并启用 vnavmesh。");
+        changed |= ImGui.Checkbox("传送后自动寻路（需要 vnavmesh）", ref navigateAfterTeleport);
+        if (navigateAfterTeleport)
+        {
+            if (mountChoices.Length == 0)
+            {
+                mountChoices = plugin.Travel.GetUnlockedMounts();
+            }
+
+            var mountName = mountChoices.FirstOrDefault(mount => mount.Mount == travelMount).Name ?? "未解锁";
+            if (ImGui.BeginCombo("前往使用坐骑", mountName))
+            {
+                if (ImGui.IsWindowAppearing())
+                {
+                    mountChoices = plugin.Travel.GetUnlockedMounts();
+                }
+
+                foreach (var mount in mountChoices)
+                {
+                    if (ImGui.Selectable(mount.Name, mount.Mount == travelMount))
+                    {
+                        travelMount = mount.Mount;
+                        changed = true;
+                    }
+                }
+
+                ImGui.EndCombo();
+            }
+        }
+
         ImGui.Separator();
         changed |= ImGui.Combo("进洞前分配提醒", ref roll, "关闭\0/e 仅自己\0/p 小队\0");
         changed |= ImGui.InputText("进洞前分配文本", ref rollText, 256);
@@ -727,7 +752,6 @@ public sealed class MainWindow : Window
             plugin.Save();
         }
 
-        ImGui.TextWrapped("记录宝图识别、层数变化、物品筛选和相关系统消息，保留最近 2000 条。复现问题后可复制或导出记录用于反馈。");
         ImGui.TextUnformatted($"诊断记录：{plugin.Diagnostics.Count} 条");
         if (ImGui.Button("复制诊断记录"))
         {
@@ -758,6 +782,7 @@ public sealed class MainWindow : Window
             configuration.AutoFlag = autoFlag;
             configuration.AutoSendFlag = sendFlag;
             configuration.NavigateAfterTeleport = navigateAfterTeleport;
+            configuration.TravelMount = travelMount;
             configuration.FlagTemplate = flagText;
             configuration.ShowMapMarkers = mapMarkers;
             configuration.ShowMiniMapMarkers = miniMarkers;
