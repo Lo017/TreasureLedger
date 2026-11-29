@@ -58,7 +58,8 @@ public static partial class TreasureParser
         }
 
         var loot = LootPattern().Match(text);
-        if (!loot.Success && isSolo)
+        var isDirect = !loot.Success;
+        if (isDirect)
         {
             loot = DirectLootPattern().Match(text);
         }
@@ -69,7 +70,7 @@ public static partial class TreasureParser
         }
 
         var count = loot.Groups[2].Success ? int.Parse(loot.Groups[2].Value, CultureInfo.InvariantCulture) : 1;
-        return session.RecordLoot(loot.Groups[1].Value.Trim('“', '”', ' ', '\uE0BB'), count);
+        return session.RecordLoot(loot.Groups[1].Value.Trim('“', '”', ' ', '\uE0BB'), count, isDirect, isSolo);
     }
 
     [GeneratedRegex(@"打开了通往第([一二三四五六七八九\d]+)区的大门")]

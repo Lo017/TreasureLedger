@@ -6,6 +6,8 @@ namespace TreasureLedger.Models;
 
 public sealed class Session
 {
+    private readonly Dictionary<string, int> pendingLoot = new(StringComparer.Ordinal);
+
     public DateTimeOffset StartedAt
     {
         get;
@@ -146,6 +148,7 @@ public sealed class Session
         }
 
         current?.Closed = true;
+        pendingLoot.Clear();
         Maps.Add(new MapRun());
     }
 
@@ -184,6 +187,7 @@ public sealed class Session
         var current = CurrentMap;
         if (current is null)
         {
+            pendingLoot.Clear();
             current = new MapRun();
             Maps.Add(current);
         }
@@ -201,6 +205,7 @@ public sealed class Session
         var current = CurrentMap;
         if (current is null)
         {
+            pendingLoot.Clear();
             current = new MapRun();
             Maps.Add(current);
         }
@@ -224,16 +229,40 @@ public sealed class Session
         return LootPreset.ItemNames.Contains(itemName) || CustomLootItems.Contains(itemName);
     }
 
-    public bool RecordLoot(string itemName, int count)
+    public bool RecordLoot(string itemName, int count, bool isDirect, bool isSolo)
     {
         if (!Active || count <= 0 || !IsLootAllowed(itemName))
         {
             return false;
         }
 
+        if (isDirect)
+        {
+            var pending = pendingLoot.GetValueOrDefault(itemName);
+            var distributed = Math.Min(pending, count);
+            if (distributed > 0)
+            {
+                if (pending == distributed)
+                {
+                    pendingLoot.Remove(itemName);
+                }
+                else
+                {
+                    pendingLoot[itemName] = pending - distributed;
+                }
+            }
+
+            count -= distributed;
+            if (!isSolo || count == 0)
+            {
+                return false;
+            }
+        }
+
         var current = CurrentMap;
         if (current is null)
         {
+            pendingLoot.Clear();
             current = new MapRun();
             Maps.Add(current);
         }
@@ -249,6 +278,11 @@ public sealed class Session
         }
 
         item.Quantity = checked(item.Quantity + count);
+        if (!isDirect)
+        {
+            pendingLoot[itemName] = checked(pendingLoot.GetValueOrDefault(itemName) + count);
+        }
+
         return true;
     }
 }

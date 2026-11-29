@@ -590,17 +590,14 @@ public sealed class MainWindow : Window
 
         var style = ImGui.GetStyle();
         var nameWidth = 0f;
-        var coordinateWidth = 0f;
         foreach (var location in plugin.Maps.Locations)
         {
             var name = location.IsParty ? location.Owner : plugin.Maps.PlayerName;
             nameWidth = Math.Max(nameWidth, ImGui.CalcTextSize(name).X);
-            coordinateWidth = Math.Max(coordinateWidth,
-                ImGui.CalcTextSize($"({location.Coordinates.X:F1}, {location.Coordinates.Y:F1})").X);
         }
 
-        var buttonCount = hasPartyLocations ? 4 : 3;
-        var buttonText = hasPartyLocations ? "查看标旗发送到小队移除" : "查看标旗发送到小队";
+        var buttonCount = hasPartyLocations ? 5 : 4;
+        var buttonText = hasPartyLocations ? "查看标旗发送前往移除" : "查看标旗发送前往";
         var buttonWidth = ImGui.CalcTextSize(buttonText).X + style.FramePadding.X * buttonCount * 2 +
                           style.ItemSpacing.X * (buttonCount - 1);
         var cellPadding = style.FramePadding with
@@ -608,7 +605,7 @@ public sealed class MainWindow : Window
             X = style.ItemSpacing.X / 2
         };
         ImGui.PushStyleVar(ImGuiStyleVar.CellPadding, cellPadding);
-        if (!ImGui.BeginTable("地图位置", 4, ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.NoSavedSettings))
+        if (!ImGui.BeginTable("地图位置", 3, ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.NoSavedSettings))
         {
             ImGui.PopStyleVar();
             return;
@@ -616,7 +613,6 @@ public sealed class MainWindow : Window
 
         ImGui.TableSetupColumn("姓名", ImGuiTableColumnFlags.WidthFixed, nameWidth);
         ImGui.TableSetupColumn("地图", ImGuiTableColumnFlags.WidthStretch);
-        ImGui.TableSetupColumn("坐标", ImGuiTableColumnFlags.WidthFixed, coordinateWidth);
         ImGui.TableSetupColumn("操作", ImGuiTableColumnFlags.WidthFixed, buttonWidth);
         for (var index = 0; index < plugin.Maps.Locations.Count; index++)
         {
@@ -633,16 +629,12 @@ public sealed class MainWindow : Window
             ImGui.TextUnformatted(location.IsParty ? location.Owner : plugin.Maps.PlayerName);
             ImGui.TableNextColumn();
             ImGui.AlignTextToFramePadding();
-            var mapNameWidth = ImGui.GetContentRegionAvail().X;
             ImGui.TextUnformatted(location.Zone);
-            if (ImGui.IsItemHovered() && ImGui.CalcTextSize(location.Zone).X > mapNameWidth)
+            if (ImGui.IsItemHovered())
             {
-                ImGui.SetTooltip(location.Zone);
+                ImGui.SetTooltip($"{location.Zone} ({location.Coordinates.X:F1}, {location.Coordinates.Y:F1})");
             }
 
-            ImGui.TableNextColumn();
-            ImGui.AlignTextToFramePadding();
-            ImGui.TextUnformatted($"({location.Coordinates.X:F1}, {location.Coordinates.Y:F1})");
             ImGui.TableNextColumn();
             if (ImGui.Button("查看"))
             {
@@ -657,12 +649,18 @@ public sealed class MainWindow : Window
 
             ImGui.SameLine();
             ImGui.BeginDisabled(!plugin.Configuration.AllowPartyMessages);
-            if (ImGui.Button("发送到小队"))
+            if (ImGui.Button("发送"))
             {
                 plugin.Maps.SendToParty(location);
             }
 
             ImGui.EndDisabled();
+            ImGui.SameLine();
+            if (ImGui.Button("前往"))
+            {
+                plugin.Travel.Start(location);
+            }
+
             if (location.IsParty)
             {
                 ImGui.SameLine();
@@ -686,6 +684,7 @@ public sealed class MainWindow : Window
         var configuration = plugin.Configuration;
         var autoFlag = configuration.AutoFlag;
         var sendFlag = configuration.AutoSendFlag;
+        var navigateAfterTeleport = configuration.NavigateAfterTeleport;
         var flagText = configuration.FlagTemplate;
         var mapMarkers = configuration.ShowMapMarkers;
         var miniMarkers = configuration.ShowMiniMapMarkers;
@@ -705,6 +704,8 @@ public sealed class MainWindow : Window
         var markersChanged = ImGui.Checkbox("大地图显示宝藏图标", ref mapMarkers);
         markersChanged |= ImGui.Checkbox("小地图显示宝藏图标", ref miniMarkers);
         changed |= markersChanged;
+        changed |= ImGui.Checkbox("传送后自动寻路", ref navigateAfterTeleport);
+        ImGui.TextWrapped("前往默认只传送至目标附近的水晶。自动寻路需要安装并启用 vnavmesh。");
         ImGui.Separator();
         changed |= ImGui.Combo("进洞前分配提醒", ref roll, "关闭\0/e 仅自己\0/p 小队\0");
         changed |= ImGui.InputText("进洞前分配文本", ref rollText, 256);
@@ -756,6 +757,7 @@ public sealed class MainWindow : Window
         {
             configuration.AutoFlag = autoFlag;
             configuration.AutoSendFlag = sendFlag;
+            configuration.NavigateAfterTeleport = navigateAfterTeleport;
             configuration.FlagTemplate = flagText;
             configuration.ShowMapMarkers = mapMarkers;
             configuration.ShowMiniMapMarkers = miniMarkers;
