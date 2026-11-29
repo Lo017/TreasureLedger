@@ -9,6 +9,7 @@ using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using Map = Lumina.Excel.Sheets.Map;
 using MapMarker = Lumina.Excel.Sheets.MapMarker;
+using Mount = Lumina.Excel.Sheets.Mount;
 
 namespace TreasureLedger.Maps;
 
@@ -62,6 +63,23 @@ public sealed unsafe class MapTravelService
         Interlocked.Exchange(ref pendingStart, () => Begin(location));
     }
 
+    public (uint Mount, string Name)[] GetUnlockedMounts()
+    {
+        if (!client.IsLoggedIn)
+        {
+            return [(0, "随机")];
+        }
+
+        var player = PlayerState.Instance();
+        return
+        [
+            (0, "随机"),
+            .. data.GetExcelSheet<Mount>()
+                .Where(mount => mount.ModelChara.RowId != 0 && player->IsMountUnlocked(mount.RowId))
+                .Select(mount => (mount.RowId, mount.Singular.ExtractText()))
+        ];
+    }
+
     private void Begin(MapLocation? location)
     {
         destination = null;
@@ -101,6 +119,20 @@ public sealed unsafe class MapTravelService
                     Stop("vnavmesh 正在寻路，请停止后再前往新的位置。");
                     return;
                 }
+            }
+
+            if (client.TerritoryType == location.Territory && client.MapId == location.Map)
+            {
+                if (!configuration.NavigateAfterTeleport)
+                {
+                    return;
+                }
+
+                destination = location;
+                stage = MapTravelStage.WaitingForNavigation;
+                expiresAt = DateTimeOffset.UtcNow.AddMinutes(2);
+                nextUpdate = DateTimeOffset.UtcNow;
+                return;
             }
 
             var telepo = Telepo.Instance();
@@ -220,13 +252,22 @@ public sealed unsafe class MapTravelService
                     return;
                 }
 
+                var mount = configuration.TravelMount;
+                if (mount != 0 && !PlayerState.Instance()->IsMountUnlocked(mount))
+                {
+                    Stop("尚未解锁所选坐骑，请在设置中重新选择。");
+                    return;
+                }
+
+                var actionType = mount == 0 ? ActionType.GeneralAction : ActionType.Mount;
+                var action = mount == 0 ? MOUNT_ROULETTE_ACTION : mount;
                 var actions = ActionManager.Instance();
-                if (actions->GetActionStatus(ActionType.GeneralAction, MOUNT_ROULETTE_ACTION) != 0)
+                if (actions->GetActionStatus(actionType, action) != 0)
                 {
                     return;
                 }
 
-                if (!actions->UseAction(ActionType.GeneralAction, MOUNT_ROULETTE_ACTION))
+                if (!actions->UseAction(actionType, action))
                 {
                     Stop("当前无法召唤坐骑，自动寻路已停止。");
                     return;
@@ -239,9 +280,18 @@ public sealed unsafe class MapTravelService
 
             MapTracker.SetFlag(target);
             var point = flagToPoint.InvokeFunc();
-            if (point is null || !moveTo.InvokeFunc(point.Value, true))
+            if (point is null)
             {
-                Stop("vnavmesh 无法为该位置开始寻路。");
+                log.Warning(
+                    $"vnavmesh 旗标终点查询为空：territory={target.Territory}; map={target.Map}; position={target.Position}");
+                Stop("vnavmesh 无法在旗标位置找到可达的地面。");
+                return;
+            }
+
+            if (!moveTo.InvokeFunc(point.Value, true))
+            {
+                log.Warning($"vnavmesh 拒绝寻路请求：territory={target.Territory}; map={target.Map}; point={point.Value}");
+                Stop("vnavmesh 无法接受此次寻路请求。");
                 return;
             }
 

@@ -54,6 +54,12 @@ public sealed class Configuration : IPluginConfiguration
         set;
     }
 
+    public uint TravelMount
+    {
+        get;
+        set;
+    }
+
     public string FlagTemplate
     {
         get;
