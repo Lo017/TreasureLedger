@@ -25,11 +25,14 @@ public sealed unsafe class MapTravelService
     private readonly IPluginLog log;
     private readonly ICallGateSubscriber<bool> navigationReady;
     private readonly ICallGateSubscriber<Vector3?> flagToPoint;
+    private readonly ICallGateSubscriber<Vector3, bool, float, Vector3?> pointOnFloor;
     private readonly ICallGateSubscriber<Vector3, bool, bool> moveTo;
     private readonly ICallGateSubscriber<bool> pathRunning;
     private readonly ICallGateSubscriber<bool> pathfinding;
     private Action? pendingStart;
     private MapLocation? destination;
+    private Vector3? treasurePoint;
+    private int landingAttempts;
     private MapTravelStage stage;
     private bool sawLoading;
     private DateTimeOffset expiresAt;
@@ -49,14 +52,16 @@ public sealed unsafe class MapTravelService
         this.log = log;
         navigationReady = pluginInterface.GetIpcSubscriber<bool>("vnavmesh.Nav.IsReady");
         flagToPoint = pluginInterface.GetIpcSubscriber<Vector3?>("vnavmesh.Query.Mesh.FlagToPoint");
+        pointOnFloor =
+            pluginInterface.GetIpcSubscriber<Vector3, bool, float, Vector3?>("vnavmesh.Query.Mesh.PointOnFloor");
         moveTo = pluginInterface.GetIpcSubscriber<Vector3, bool, bool>("vnavmesh.SimpleMove.PathfindAndMoveTo");
         pathRunning = pluginInterface.GetIpcSubscriber<bool>("vnavmesh.Path.IsRunning");
         pathfinding = pluginInterface.GetIpcSubscriber<bool>("vnavmesh.SimpleMove.PathfindInProgress");
     }
 
     private bool NavigationAvailable =>
-        navigationReady.HasFunction && flagToPoint.HasFunction && moveTo.HasFunction && pathRunning.HasFunction &&
-        pathfinding.HasFunction;
+        navigationReady.HasFunction && flagToPoint.HasFunction && pointOnFloor.HasFunction && moveTo.HasFunction &&
+        pathRunning.HasFunction && pathfinding.HasFunction;
 
     public void Start(MapLocation? location = null)
     {
@@ -83,6 +88,8 @@ public sealed unsafe class MapTravelService
     private void Begin(MapLocation? location)
     {
         destination = null;
+        treasurePoint = null;
+        landingAttempts = 0;
         try
         {
             if (!client.IsLoggedIn || objects.LocalPlayer is null || condition[ConditionFlag.BetweenAreas] ||
@@ -121,7 +128,8 @@ public sealed unsafe class MapTravelService
                 }
             }
 
-            if (client.TerritoryType == location.Territory && client.MapId == location.Map)
+            if (location.Territory != 1192 && client.TerritoryType == location.Territory &&
+                client.MapId == location.Map)
             {
                 if (!configuration.NavigateAfterTeleport)
                 {
@@ -278,13 +286,27 @@ public sealed unsafe class MapTravelService
                 return;
             }
 
-            MapTracker.SetFlag(target);
-            var point = flagToPoint.InvokeFunc();
+            if (treasurePoint is null)
+            {
+                MapTracker.SetFlag(target);
+                treasurePoint = flagToPoint.InvokeFunc();
+                if (treasurePoint is null)
+                {
+                    log.Warning(
+                        $"vnavmesh 旗标终点查询为空：territory={target.Territory}; map={target.Map}; position={target.Position}");
+                    Stop("vnavmesh 无法在旗标位置找到可达的地面。");
+                    return;
+                }
+            }
+
+            var point = FindLandingPoint(treasurePoint.Value);
             if (point is null)
             {
-                log.Warning(
-                    $"vnavmesh 旗标终点查询为空：territory={target.Territory}; map={target.Map}; position={target.Position}");
-                Stop("vnavmesh 无法在旗标位置找到可达的地面。");
+                if (++landingAttempts >= 8)
+                {
+                    Stop("宝藏附近未找到范围内的可落地点。");
+                }
+
                 return;
             }
 
@@ -302,6 +324,34 @@ public sealed unsafe class MapTravelService
             log.Error(exception, "前往宝图位置时出错");
             Stop("自动寻路失败，详情见插件日志。");
         }
+    }
+
+    private Vector3? FindLandingPoint(Vector3 center)
+    {
+        var angle = Random.Shared.NextSingle() * MathF.Tau;
+        var radius = MathF.Sqrt(Random.Shared.NextSingle() *
+                                (MAX_LANDING_DISTANCE * MAX_LANDING_DISTANCE -
+                                 MIN_LANDING_DISTANCE * MIN_LANDING_DISTANCE) +
+                                MIN_LANDING_DISTANCE * MIN_LANDING_DISTANCE);
+        var (sin, cos) = MathF.SinCos(angle);
+        var requested = center + new Vector3(cos * radius, MAX_LANDING_DISTANCE, sin * radius);
+        var point = pointOnFloor.InvokeFunc(requested, false, 1);
+        if (point is not
+            {
+            } landing)
+        {
+            return null;
+        }
+
+        var distance = Vector3.DistanceSquared(center, landing);
+        if (!float.IsFinite(distance) || distance > MAX_LANDING_DISTANCE * MAX_LANDING_DISTANCE ||
+            Vector2.DistanceSquared(new Vector2(center.X, center.Z), new Vector2(landing.X, landing.Z)) <
+            MIN_LANDING_DISTANCE * MIN_LANDING_DISTANCE)
+        {
+            return null;
+        }
+
+        return landing;
     }
 
     private IAetheryteEntry? FindAetheryte(MapLocation location)
@@ -351,6 +401,8 @@ public sealed unsafe class MapTravelService
     #region 常量
 
     private const uint MOUNT_ROULETTE_ACTION = 9;
+    private const float MIN_LANDING_DISTANCE = 5;
+    private const float MAX_LANDING_DISTANCE = 25;
 
     #endregion
 }
