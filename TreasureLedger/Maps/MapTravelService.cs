@@ -24,7 +24,7 @@ public sealed unsafe class MapTravelService
     private readonly IChatGui chat;
     private readonly IPluginLog log;
     private readonly ICallGateSubscriber<bool> navigationReady;
-    private readonly ICallGateSubscriber<Vector3?> flagToPoint;
+    private readonly ICallGateSubscriber<Vector3, float, float, Vector3?> nearestPoint;
     private readonly ICallGateSubscriber<Vector3, bool, float, Vector3?> pointOnFloor;
     private readonly ICallGateSubscriber<Vector3, bool, bool> moveTo;
     private readonly ICallGateSubscriber<bool> pathRunning;
@@ -51,7 +51,8 @@ public sealed unsafe class MapTravelService
         this.chat = chat;
         this.log = log;
         navigationReady = pluginInterface.GetIpcSubscriber<bool>("vnavmesh.Nav.IsReady");
-        flagToPoint = pluginInterface.GetIpcSubscriber<Vector3?>("vnavmesh.Query.Mesh.FlagToPoint");
+        nearestPoint =
+            pluginInterface.GetIpcSubscriber<Vector3, float, float, Vector3?>("vnavmesh.Query.Mesh.NearestPoint");
         pointOnFloor =
             pluginInterface.GetIpcSubscriber<Vector3, bool, float, Vector3?>("vnavmesh.Query.Mesh.PointOnFloor");
         moveTo = pluginInterface.GetIpcSubscriber<Vector3, bool, bool>("vnavmesh.SimpleMove.PathfindAndMoveTo");
@@ -60,7 +61,7 @@ public sealed unsafe class MapTravelService
     }
 
     private bool NavigationAvailable =>
-        navigationReady.HasFunction && flagToPoint.HasFunction && pointOnFloor.HasFunction && moveTo.HasFunction &&
+        navigationReady.HasFunction && nearestPoint.HasFunction && pointOnFloor.HasFunction && moveTo.HasFunction &&
         pathRunning.HasFunction && pathfinding.HasFunction;
 
     public void Start(MapLocation? location = null)
@@ -289,14 +290,25 @@ public sealed unsafe class MapTravelService
             if (treasurePoint is null)
             {
                 MapTracker.SetFlag(target);
-                treasurePoint = flagToPoint.InvokeFunc();
-                if (treasurePoint is null)
+                var center = target.Position;
+                var ground = nearestPoint.InvokeFunc(center with
+                {
+                    Y = GROUND_SEARCH_HEIGHT
+                }, 0, GROUND_SEARCH_HEIGHT * 2);
+                if (ground is not
+                    {
+                    } floor || !float.IsFinite(floor.Y))
                 {
                     log.Warning(
-                        $"vnavmesh 旗标终点查询为空：territory={target.Territory}; map={target.Map}; position={target.Position}");
-                    Stop("vnavmesh 无法在旗标位置找到可达的地面。");
+                        $"vnavmesh 旗标地面高度查询失败：territory={target.Territory}; map={target.Map}; position={target.Position}");
+                    Stop("vnavmesh 无法在旗标位置找到地面。");
                     return;
                 }
+
+                treasurePoint = center with
+                {
+                    Y = floor.Y
+                };
             }
 
             var point = FindLandingPoint(treasurePoint.Value);
@@ -401,6 +413,7 @@ public sealed unsafe class MapTravelService
     #region 常量
 
     private const uint MOUNT_ROULETTE_ACTION = 9;
+    private const float GROUND_SEARCH_HEIGHT = 1024;
     private const float MIN_LANDING_DISTANCE = 5;
     private const float MAX_LANDING_DISTANCE = 25;
 
