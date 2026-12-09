@@ -1,5 +1,6 @@
 using System.Text;
 using Dalamud.Game.Chat;
+using Dalamud.Game.Text;
 using Dalamud.Plugin.Services;
 using Newtonsoft.Json;
 using TreasureLedger.Models;
@@ -50,6 +51,15 @@ public sealed class DiagnosticService(Configuration configuration, DirectoryInfo
     public void RecordLog(ILogMessage message, uint territory)
     {
         if (!configuration.DebugEnabled)
+        {
+            return;
+        }
+
+        if (message.GameData.ValueNullable is
+            {
+            } row && (XivChatType)row.LogKind.RowId is XivChatType.Damage or XivChatType.Miss or XivChatType.Action
+            or XivChatType.Item or XivChatType.Healing or XivChatType.GainBuff or XivChatType.GainDebuff
+            or XivChatType.LoseBuff or XivChatType.LoseDebuff)
         {
             return;
         }
