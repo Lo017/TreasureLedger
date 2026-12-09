@@ -6,7 +6,7 @@ public static class TreasureProgress
 {
     public static bool Apply(MapRun current, uint messageId, int? round)
     {
-        if (current.Territory == 1279)
+        if (current.Territory is 794 or 1123 or 1279)
         {
             if (current.ProgressEnded)
             {
@@ -17,13 +17,24 @@ public static class TreasureProgress
             {
                 case 11269 or 11262 when current is
                 {
-                    SummonActive: false, Summons: < 5
+                    Territory: 1279, SummonActive: false, Summons: < 5
+                }:
+                case 9352 or 9353 when round is >= 2 and <= 5 && current is
+                {
+                    Territory: 794 or 1123, SummonActive: false, Summons: < 5
                 }:
                     current.Summons++;
                     current.SummonActive = true;
                     current.Floor = Math.Max(current.Floor, current.Summons);
                     return true;
-                case 11270 or 11265 or 11274 when current.SummonActive:
+                case 11270 or 11265 or 11274 when current is
+                {
+                    Territory: 1279, SummonActive: true
+                }:
+                case 9360 or 9366 when current is
+                {
+                    Territory: 794 or 1123, SummonActive: true
+                }:
                     current.SummonActive = false;
                     if (current.Summons != 5)
                     {
@@ -33,7 +44,8 @@ public static class TreasureProgress
                     current.Bottom = true;
                     current.ProgressEnded = true;
                     return true;
-                case 11260 or 11261:
+                case 11260 or 11261 when current.Territory == 1279:
+                case 9354 or 9355 when current.Territory is 794 or 1123:
                     current.SummonActive = false;
                     current.ProgressEnded = true;
                     return true;
@@ -53,7 +65,7 @@ public static class TreasureProgress
 
                 current.Floor = floor;
                 return true;
-            case 9351 when current.Territory is 794 or 924 or 1123:
+            case 9351 when current.Territory == 924:
                 current.Summons++;
                 current.Floor = Math.Max(current.Floor, current.Summons);
                 return true;
