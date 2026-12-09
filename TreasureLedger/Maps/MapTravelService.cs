@@ -10,6 +10,7 @@ using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using Map = Lumina.Excel.Sheets.Map;
 using MapMarker = Lumina.Excel.Sheets.MapMarker;
 using Mount = Lumina.Excel.Sheets.Mount;
+using TreasureSpot = Lumina.Excel.Sheets.TreasureSpot;
 
 namespace TreasureLedger.Maps;
 
@@ -24,7 +25,6 @@ public sealed unsafe class MapTravelService
     private readonly IChatGui chat;
     private readonly IPluginLog log;
     private readonly ICallGateSubscriber<bool> navigationReady;
-    private readonly ICallGateSubscriber<Vector3, float, float, Vector3?> nearestPoint;
     private readonly ICallGateSubscriber<Vector3, bool, float, Vector3?> pointOnFloor;
     private readonly ICallGateSubscriber<Vector3, bool, bool> moveTo;
     private readonly ICallGateSubscriber<bool> pathRunning;
@@ -51,8 +51,6 @@ public sealed unsafe class MapTravelService
         this.chat = chat;
         this.log = log;
         navigationReady = pluginInterface.GetIpcSubscriber<bool>("vnavmesh.Nav.IsReady");
-        nearestPoint =
-            pluginInterface.GetIpcSubscriber<Vector3, float, float, Vector3?>("vnavmesh.Query.Mesh.NearestPoint");
         pointOnFloor =
             pluginInterface.GetIpcSubscriber<Vector3, bool, float, Vector3?>("vnavmesh.Query.Mesh.PointOnFloor");
         moveTo = pluginInterface.GetIpcSubscriber<Vector3, bool, bool>("vnavmesh.SimpleMove.PathfindAndMoveTo");
@@ -61,8 +59,8 @@ public sealed unsafe class MapTravelService
     }
 
     private bool NavigationAvailable =>
-        navigationReady.HasFunction && nearestPoint.HasFunction && pointOnFloor.HasFunction && moveTo.HasFunction &&
-        pathRunning.HasFunction && pathfinding.HasFunction;
+        navigationReady.HasFunction && pointOnFloor.HasFunction && moveTo.HasFunction && pathRunning.HasFunction &&
+        pathfinding.HasFunction;
 
     public void Start(MapLocation? location = null)
     {
@@ -129,8 +127,11 @@ public sealed unsafe class MapTravelService
                 }
             }
 
-            if (location.Territory != 1192 && client.TerritoryType == location.Territory &&
-                client.MapId == location.Map)
+            var sameMap = client.TerritoryType == location.Territory && client.MapId == location.Map;
+            var telepo = Telepo.Instance();
+            telepo->UpdateAetheryteList();
+            var aetheryte = FindAetheryte(location, sameMap ? objects.LocalPlayer.Position : null);
+            if (sameMap && aetheryte is null)
             {
                 if (!configuration.NavigateAfterTeleport)
                 {
@@ -144,9 +145,6 @@ public sealed unsafe class MapTravelService
                 return;
             }
 
-            var telepo = Telepo.Instance();
-            telepo->UpdateAetheryteList();
-            var aetheryte = FindAetheryte(location);
             if (aetheryte is null)
             {
                 Stop("目标地图中没有可传送的已解锁水晶。");
@@ -291,24 +289,58 @@ public sealed unsafe class MapTravelService
             {
                 MapTracker.SetFlag(target);
                 var center = target.Position;
-                var ground = nearestPoint.InvokeFunc(center with
+                if (!target.HasHeight)
                 {
-                    Y = GROUND_SEARCH_HEIGHT
-                }, 0, GROUND_SEARCH_HEIGHT * 2);
-                if (ground is not
+                    Vector3? matched = null;
+                    foreach (var spot in data.GetSubrowExcelSheet<TreasureSpot>().Flatten())
                     {
-                    } floor || !float.IsFinite(floor.Y))
+                        if (spot.Location.ValueNullable is not
+                            {
+                            } location || location.Territory.RowId != target.Territory ||
+                            location.Map.RowId != target.Map)
+                        {
+                            continue;
+                        }
+
+                        var position = new Vector3(location.X, location.Y, location.Z);
+                        var distance = Vector2.DistanceSquared(new Vector2(center.X, center.Z),
+                            new Vector2(position.X, position.Z));
+                        if (!float.IsFinite(distance) || distance > MAX_TREASURE_DISTANCE * MAX_TREASURE_DISTANCE)
+                        {
+                            continue;
+                        }
+
+                        if (matched is
+                            {
+                            } previous && previous != position)
+                        {
+                            Stop("该坐标附近有多个宝藏点，请将旗标设置得更准确。");
+                            return;
+                        }
+
+                        matched = position;
+                    }
+
+                    if (matched is not
+                        {
+                        } treasure)
+                    {
+                        Stop("未找到该坐标对应的宝藏点，请核对旗标位置。");
+                        return;
+                    }
+
+                    center = treasure;
+                }
+
+                if (!float.IsFinite(center.X) || !float.IsFinite(center.Y) || !float.IsFinite(center.Z))
                 {
-                    log.Warning(
-                        $"vnavmesh 旗标地面高度查询失败：territory={target.Territory}; map={target.Map}; position={target.Position}");
-                    Stop("vnavmesh 无法在旗标位置找到地面。");
+                    Stop("宝藏坐标无效，自动寻路已停止。");
                     return;
                 }
 
-                treasurePoint = center with
-                {
-                    Y = floor.Y
-                };
+                treasurePoint = center;
+                log.Debug(
+                    $"宝藏位置确认：territory={target.Territory}; map={target.Map}; flag={target.Position}; treasure={center}");
             }
 
             var point = FindLandingPoint(treasurePoint.Value);
@@ -342,11 +374,11 @@ public sealed unsafe class MapTravelService
     {
         var angle = Random.Shared.NextSingle() * MathF.Tau;
         var radius = MathF.Sqrt(Random.Shared.NextSingle() *
-                                (MAX_LANDING_DISTANCE * MAX_LANDING_DISTANCE -
+                                (MAX_TREASURE_DISTANCE * MAX_TREASURE_DISTANCE -
                                  MIN_LANDING_DISTANCE * MIN_LANDING_DISTANCE) +
                                 MIN_LANDING_DISTANCE * MIN_LANDING_DISTANCE);
         var (sin, cos) = MathF.SinCos(angle);
-        var requested = center + new Vector3(cos * radius, MAX_LANDING_DISTANCE, sin * radius);
+        var requested = center + new Vector3(cos * radius, MAX_TREASURE_DISTANCE, sin * radius);
         var point = pointOnFloor.InvokeFunc(requested, false, 1);
         if (point is not
             {
@@ -356,7 +388,7 @@ public sealed unsafe class MapTravelService
         }
 
         var distance = Vector3.DistanceSquared(center, landing);
-        if (!float.IsFinite(distance) || distance > MAX_LANDING_DISTANCE * MAX_LANDING_DISTANCE ||
+        if (!float.IsFinite(distance) || distance > MAX_TREASURE_DISTANCE * MAX_TREASURE_DISTANCE ||
             Vector2.DistanceSquared(new Vector2(center.X, center.Z), new Vector2(landing.X, landing.Z)) <
             MIN_LANDING_DISTANCE * MIN_LANDING_DISTANCE)
         {
@@ -366,13 +398,19 @@ public sealed unsafe class MapTravelService
         return landing;
     }
 
-    private IAetheryteEntry? FindAetheryte(MapLocation location)
+    private IAetheryteEntry? FindAetheryte(MapLocation location, Vector3? origin)
     {
         var map = data.GetExcelSheet<Map>().GetRow(location.Map);
         var markers = data.GetSubrowExcelSheet<MapMarker>().GetRow(map.MapMarkerRange);
-        var target = new Vector2(location.Position.X + map.OffsetX, location.Position.Z + map.OffsetY) *
-            (map.SizeFactor / 100f) + new Vector2(1024);
-        var distance = float.MaxValue;
+        var scale = map.SizeFactor / 100f;
+        var target = new Vector2(location.Position.X + map.OffsetX, location.Position.Z + map.OffsetY) * scale +
+                     new Vector2(1024);
+        var distance = origin is
+        {
+        } position
+            ? Vector2.DistanceSquared(new Vector2(position.X, position.Z),
+                new Vector2(location.Position.X, location.Position.Z)) * scale * scale
+            : float.MaxValue;
         IAetheryteEntry? closest = null;
         foreach (var entry in aetherytes)
         {
@@ -413,9 +451,8 @@ public sealed unsafe class MapTravelService
     #region 常量
 
     private const uint MOUNT_ROULETTE_ACTION = 9;
-    private const float GROUND_SEARCH_HEIGHT = 1024;
     private const float MIN_LANDING_DISTANCE = 5;
-    private const float MAX_LANDING_DISTANCE = 25;
+    private const float MAX_TREASURE_DISTANCE = 25;
 
     #endregion
 }

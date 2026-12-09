@@ -12,4 +12,10 @@ public sealed record MapLocation(
     uint World = 0)
 {
     public bool IsParty => Owner.Length > 0;
+
+    public bool HasHeight
+    {
+        get;
+        init;
+    }
 }

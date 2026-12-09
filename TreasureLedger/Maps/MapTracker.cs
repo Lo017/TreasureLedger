@@ -211,7 +211,10 @@ public sealed unsafe class MapTracker : IDisposable
         return new MapLocation(territory.Value.RowId, map.Value.RowId,
             territory.Value.PlaceName.Value.Name.ExtractText(),
             new Vector3(location.Value.X, location.Value.Y, location.Value.Z),
-            MapUtil.WorldToMap(new Vector2(location.Value.X, location.Value.Z), map.Value));
+            MapUtil.WorldToMap(new Vector2(location.Value.X, location.Value.Z), map.Value))
+        {
+            HasHeight = true
+        };
     }
 
     public static void SetFlag(MapLocation location)
