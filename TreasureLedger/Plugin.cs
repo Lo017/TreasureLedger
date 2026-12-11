@@ -88,7 +88,7 @@ public sealed class Plugin : IDalamudPlugin
         Maps = new MapTracker(Configuration, data, gameInterface, interop, log, notifications, Diagnostics);
         Travel = new MapTravelService(Configuration, pluginInterface, client, aetherytes, data, condition, objects,
             chat, log);
-        mapReader = new TreasureMapReader(Diagnostics);
+        mapReader = new TreasureMapReader(Diagnostics, objects);
         mainWindow = new MainWindow(this);
         windows.AddWindow(mainWindow);
         commands.AddHandler("/tledger", new CommandInfo(OnCommand)
@@ -316,16 +316,32 @@ public sealed class Plugin : IDalamudPlugin
                 Diagnostics.RecordLog(message, client.TerritoryType);
             }
 
-            if (!session.Active)
+            if (message.LogMessageId == 3756 && !TreasureRules.IsDungeon(client.TerritoryType))
             {
+                var position = mapReader.ReadChestPosition();
+                var removed = position is
+                {
+                } chest && Maps.RemoveOpenedPartyLocation(client.TerritoryType, client.MapId, chest);
+                if (removed)
+                {
+                    SavePartyLocations();
+                    Maps.RefreshMarkers();
+                }
+
+                session.BeginMap();
+                Diagnostics.Record("MapOpened",
+                    $"宝箱陷阱触发; map={client.MapId}; chest={position}; partyLocationRemoved={removed}",
+                    client.TerritoryType);
+                if (session.Active)
+                {
+                    Save();
+                }
+
                 return;
             }
 
-            if (message.LogMessageId == 3756 && !TreasureRules.IsDungeon(client.TerritoryType))
+            if (!session.Active)
             {
-                session.BeginMap();
-                Diagnostics.Record("MapOpened", "宝箱陷阱触发", client.TerritoryType);
-                Save();
                 return;
             }
 
