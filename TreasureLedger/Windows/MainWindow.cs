@@ -576,6 +576,7 @@ public sealed class MainWindow : Window
         if (hasPartyLocations && ImGui.Button("清空队友位置"))
         {
             plugin.Maps.Locations.RemoveAll(location => location.IsParty);
+            plugin.SavePartyLocations();
             plugin.Maps.RefreshMarkers();
             hasPartyLocations = false;
         }
@@ -587,12 +588,8 @@ public sealed class MainWindow : Window
         }
 
         var style = ImGui.GetStyle();
-        var nameWidth = 0f;
-        foreach (var location in plugin.Maps.Locations)
-        {
-            var name = location.IsParty ? location.Owner : plugin.Maps.PlayerName;
-            nameWidth = Math.Max(nameWidth, ImGui.CalcTextSize(name).X);
-        }
+        var nameWidth = plugin.Maps.Locations.Max(location =>
+            ImGui.CalcTextSize(location.IsParty ? location.Owner : plugin.Maps.PlayerName).X);
 
         var buttonCount = hasPartyLocations ? 5 : 4;
         var buttonText = hasPartyLocations ? "查看标旗发送前往移除" : "查看标旗发送前往";
@@ -665,6 +662,7 @@ public sealed class MainWindow : Window
                 if (ImGui.Button("移除"))
                 {
                     plugin.Maps.Locations.RemoveAt(index);
+                    plugin.SavePartyLocations();
                     plugin.Maps.RefreshMarkers();
                     index--;
                 }
@@ -720,11 +718,13 @@ public sealed class MainWindow : Window
 
                 foreach (var mount in mountChoices)
                 {
-                    if (ImGui.Selectable(mount.Name, mount.Mount == travelMount))
+                    if (!ImGui.Selectable(mount.Name, mount.Mount == travelMount))
                     {
-                        travelMount = mount.Mount;
-                        changed = true;
+                        continue;
                     }
+
+                    travelMount = mount.Mount;
+                    changed = true;
                 }
 
                 ImGui.EndCombo();

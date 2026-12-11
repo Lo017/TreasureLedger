@@ -37,6 +37,7 @@ public sealed unsafe class MapTracker : IDisposable
         this.log = log;
         this.notifications = notifications;
         this.diagnostics = diagnostics;
+        Locations.AddRange(configuration.PartyLocations);
         probe = new MapProbe(interop);
         mapHook = interop.HookFromAddress<AgentMap.Delegates.ResetMapMarkers>(AgentMap.Addresses.ResetMapMarkers.Value,
             ResetMapMarkers);
@@ -68,9 +69,8 @@ public sealed unsafe class MapTracker : IDisposable
         nextUpdate = DateTimeOffset.UtcNow.AddSeconds(1);
         if (!loggedIn)
         {
-            if (Locations.Count > 0)
+            if (Locations.RemoveAll(location => !location.IsParty) > 0)
             {
-                Locations.Clear();
                 RefreshMarkers();
             }
 
@@ -164,6 +164,41 @@ public sealed unsafe class MapTracker : IDisposable
     {
         gameInterface.OpenMapWithMapLink(new MapLinkPayload(location.Territory, location.Map,
             (int)(location.Position.X * 1000), (int)(location.Position.Z * 1000)));
+    }
+
+    public bool RemoveOpenedPartyLocation(uint territory, uint map, Vector3 position)
+    {
+        var matched = -1;
+        for (var index = 0; index < Locations.Count; index++)
+        {
+            var location = Locations[index];
+            if (!location.IsParty || location.Territory != territory || location.Map != map)
+            {
+                continue;
+            }
+
+            var distance = Vector2.DistanceSquared(new Vector2(location.Position.X, location.Position.Z),
+                new Vector2(position.X, position.Z));
+            if (!float.IsFinite(distance) || distance > MAX_MAP_MATCH_DISTANCE * MAX_MAP_MATCH_DISTANCE)
+            {
+                continue;
+            }
+
+            if (matched >= 0)
+            {
+                return false;
+            }
+
+            matched = index;
+        }
+
+        if (matched < 0)
+        {
+            return false;
+        }
+
+        Locations.RemoveAt(matched);
+        return true;
     }
 
     public void SendToParty(MapLocation location)
@@ -268,6 +303,7 @@ public sealed unsafe class MapTracker : IDisposable
 
     private const uint OWN_CHEST_ICON = 60355;
     private const uint PARTY_CHEST_ICON = 60356;
+    private const float MAX_MAP_MATCH_DISTANCE = 50;
 
     #endregion
 }

@@ -25,7 +25,7 @@ public sealed unsafe class MapTravelService
     private readonly IChatGui chat;
     private readonly IPluginLog log;
     private readonly ICallGateSubscriber<bool> navigationReady;
-    private readonly ICallGateSubscriber<Vector3, bool, float, Vector3?> pointOnFloor;
+    private readonly ICallGateSubscriber<Vector3, float, float, Vector3?> nearestPoint;
     private readonly ICallGateSubscriber<Vector3, bool, bool> moveTo;
     private readonly ICallGateSubscriber<bool> pathRunning;
     private readonly ICallGateSubscriber<bool> pathfinding;
@@ -51,15 +51,16 @@ public sealed unsafe class MapTravelService
         this.chat = chat;
         this.log = log;
         navigationReady = pluginInterface.GetIpcSubscriber<bool>("vnavmesh.Nav.IsReady");
-        pointOnFloor =
-            pluginInterface.GetIpcSubscriber<Vector3, bool, float, Vector3?>("vnavmesh.Query.Mesh.PointOnFloor");
+        nearestPoint =
+            pluginInterface.GetIpcSubscriber<Vector3, float, float, Vector3?>(
+                "vnavmesh.Query.Mesh.NearestPointReachable");
         moveTo = pluginInterface.GetIpcSubscriber<Vector3, bool, bool>("vnavmesh.SimpleMove.PathfindAndMoveTo");
         pathRunning = pluginInterface.GetIpcSubscriber<bool>("vnavmesh.Path.IsRunning");
         pathfinding = pluginInterface.GetIpcSubscriber<bool>("vnavmesh.SimpleMove.PathfindInProgress");
     }
 
     private bool NavigationAvailable =>
-        navigationReady.HasFunction && pointOnFloor.HasFunction && moveTo.HasFunction && pathRunning.HasFunction &&
+        navigationReady.HasFunction && nearestPoint.HasFunction && moveTo.HasFunction && pathRunning.HasFunction &&
         pathfinding.HasFunction;
 
     public void Start(MapLocation? location = null)
@@ -378,8 +379,8 @@ public sealed unsafe class MapTravelService
                                  MIN_LANDING_DISTANCE * MIN_LANDING_DISTANCE) +
                                 MIN_LANDING_DISTANCE * MIN_LANDING_DISTANCE);
         var (sin, cos) = MathF.SinCos(angle);
-        var requested = center + new Vector3(cos * radius, MAX_TREASURE_DISTANCE, sin * radius);
-        var point = pointOnFloor.InvokeFunc(requested, false, 1);
+        var requested = center + new Vector3(cos * radius, 0, sin * radius);
+        var point = nearestPoint.InvokeFunc(requested, 1, MAX_TREASURE_DISTANCE);
         if (point is not
             {
             } landing)

@@ -2,13 +2,37 @@ using TreasureLedger.Models;
 using TreasureLedger.Data;
 using FFXIVClientStructs.FFXIV.Client.Game.Event;
 using TreasureLedger.Services;
+using System.Numerics;
+using Dalamud.Plugin.Services;
+using Dalamud.Game.ClientState.Objects.Enums;
 
 namespace TreasureLedger.Maps;
 
-public sealed unsafe class TreasureMapReader(DiagnosticService diagnostics)
+public sealed unsafe class TreasureMapReader(DiagnosticService diagnostics, IObjectTable objects)
 {
     private DateTimeOffset nextUpdate;
     private string previousObservation = string.Empty;
+
+    public Vector3? ReadChestPosition()
+    {
+        Vector3? position = null;
+        foreach (var gameObject in objects)
+        {
+            if (gameObject.ObjectKind != ObjectKind.Treasure)
+            {
+                continue;
+            }
+
+            if (position is not null)
+            {
+                return null;
+            }
+
+            position = gameObject.Position;
+        }
+
+        return position;
+    }
 
     public bool Update(Session session)
     {
