@@ -305,7 +305,7 @@ public sealed unsafe class MapTravelService
                         var position = new Vector3(location.X, location.Y, location.Z);
                         var distance = Vector2.DistanceSquared(new Vector2(center.X, center.Z),
                             new Vector2(position.X, position.Z));
-                        if (!float.IsFinite(distance) || distance > MAX_TREASURE_DISTANCE * MAX_TREASURE_DISTANCE)
+                        if (!float.IsFinite(distance) || distance > MAX_MAP_MATCH_DISTANCE * MAX_MAP_MATCH_DISTANCE)
                         {
                             continue;
                         }
@@ -458,6 +458,7 @@ public sealed unsafe class MapTravelService
     private const uint MOUNT_ROULETTE_ACTION = 9;
     private const float MIN_LANDING_DISTANCE = 5;
     private const float MAX_TREASURE_DISTANCE = 25;
+    private const float MAX_MAP_MATCH_DISTANCE = 50;
 
     #endregion
 }
