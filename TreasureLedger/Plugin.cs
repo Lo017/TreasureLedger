@@ -180,6 +180,12 @@ public sealed class Plugin : IDalamudPlugin
         pluginInterface.SavePluginConfig(Configuration);
     }
 
+    public void SavePartyLocations()
+    {
+        Configuration.PartyLocations = [.. Maps.Locations.Where(location => location.IsParty)];
+        Save();
+    }
+
     public void Dispose()
     {
         duty.DutyCompleted -= OnDutyCompleted;
@@ -381,7 +387,11 @@ public sealed class Plugin : IDalamudPlugin
         {
             if (message.LogKind == XivChatType.Party && message.SourceKind != XivChatRelationKind.LocalPlayer)
             {
-                Maps.RecordPartyLocation(message);
+                if (Maps.RecordPartyLocation(message))
+                {
+                    SavePartyLocations();
+                }
+
                 return;
             }
 

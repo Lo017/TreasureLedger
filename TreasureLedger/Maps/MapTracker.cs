@@ -37,6 +37,7 @@ public sealed unsafe class MapTracker : IDisposable
         this.log = log;
         this.notifications = notifications;
         this.diagnostics = diagnostics;
+        Locations.AddRange(configuration.PartyLocations);
         probe = new MapProbe(interop);
         mapHook = interop.HookFromAddress<AgentMap.Delegates.ResetMapMarkers>(AgentMap.Addresses.ResetMapMarkers.Value,
             ResetMapMarkers);
@@ -68,9 +69,8 @@ public sealed unsafe class MapTracker : IDisposable
         nextUpdate = DateTimeOffset.UtcNow.AddSeconds(1);
         if (!loggedIn)
         {
-            if (Locations.Count > 0)
+            if (Locations.RemoveAll(location => !location.IsParty) > 0)
             {
-                Locations.Clear();
                 RefreshMarkers();
             }
 

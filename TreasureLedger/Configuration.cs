@@ -1,5 +1,6 @@
 using TreasureLedger.Models;
 using TreasureLedger.Data;
+using TreasureLedger.Maps;
 using Dalamud.Configuration;
 
 namespace TreasureLedger;
@@ -19,6 +20,12 @@ public sealed class Configuration : IPluginConfiguration
     } = new();
 
     public List<Session> History
+    {
+        get;
+        set;
+    } = [];
+
+    public List<MapLocation> PartyLocations
     {
         get;
         set;
