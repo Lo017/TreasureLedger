@@ -405,12 +405,17 @@ public sealed unsafe class MapTravelService
         var scale = map.SizeFactor / 100f;
         var target = new Vector2(location.Position.X + map.OffsetX, location.Position.Z + map.OffsetY) * scale +
                      new Vector2(1024);
-        var distance = origin is
+        var distance = float.MaxValue;
+        if (origin is
+            {
+            } position)
         {
-        } position
-            ? Vector2.DistanceSquared(new Vector2(position.X, position.Z),
-                new Vector2(location.Position.X, location.Position.Z)) * scale * scale
-            : float.MaxValue;
+            var maxDistance = MathF.Max(0,
+                Vector2.Distance(new Vector2(position.X, position.Z),
+                    new Vector2(location.Position.X, location.Position.Z)) - 50) * scale;
+            distance = maxDistance * maxDistance;
+        }
+
         IAetheryteEntry? closest = null;
         foreach (var entry in aetherytes)
         {
