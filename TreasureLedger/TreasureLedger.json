@@ -15,5 +15,6 @@
   ],
   "LoadRequiredState": 0,
   "CanUnloadAsync": false,
-  "RepoUrl": "https://github.com/Lo017/TreasureLedger"
+  "RepoUrl": "https://github.com/Lo017/TreasureLedger",
+  "IconUrl": "https://raw.githubusercontent.com/Lo017/TreasureLedger/main/images/icon.png"
 }
