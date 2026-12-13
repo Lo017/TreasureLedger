@@ -16,5 +16,6 @@
   "LoadRequiredState": 0,
   "CanUnloadAsync": false,
   "RepoUrl": "https://github.com/Lo017/TreasureLedger",
+  "Changelog": "- 在 Dalamud 插件安装器中为挖宝账本添加了图标。",
   "IconUrl": "https://raw.githubusercontent.com/Lo017/TreasureLedger/main/images/icon.png"
 }
