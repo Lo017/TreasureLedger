@@ -93,39 +93,43 @@ T 加薪和挂件收费默认关闭，勾选后可填写具体金额。
 TreasureLedger/
 ├── TreasureLedger/
 │   ├── Data/
-│   │   ├── LootPreset.cs          —— 宝图分类与奖金物品预设
-│   │   └── TreasureMapCatalog.cs  —— 游戏宝图类型与 Gxx 对照
+│   │   ├── LootPreset.cs           —— 宝图分类与奖金物品预设
+│   │   └── TreasureMapCatalog.cs   —— 游戏宝图类型与 Gxx 对照
 │   ├── Models/
-│   │   ├── BonusRule.cs           —— 物品奖金规则
-│   │   ├── DiagnosticEntry.cs     —— 诊断事件记录
-│   │   ├── LootEntry.cs           —— 掉落物品与数量
-│   │   ├── MapRun.cs              —— 逐图记录
-│   │   ├── NoticeChannel.cs       —— 提醒频道
-│   │   ├── PaySettings.cs         —— 薪酬设置与各宝图奖金列表
-│   │   ├── PayrollSummary.cs      —— 工资结算结果
-│   │   ├── RecruitmentTerms.cs    —— 招募文本解析结果
-│   │   ├── Session.cs             —— 本趟记录、统计与手动修正
-│   │   └── TreasureReminder.cs    —— 提醒类型
+│   │   ├── BonusRule.cs            —— 物品奖金规则
+│   │   ├── DiagnosticEntry.cs      —— 诊断事件记录
+│   │   ├── LootEntry.cs            —— 掉落物品与数量
+│   │   ├── MapRun.cs               —— 逐图记录
+│   │   ├── NoticeChannel.cs        —— 提醒发送频道
+│   │   ├── PaySettings.cs          —— 薪酬设置与各宝图奖金列表
+│   │   ├── PayrollSummary.cs       —— 工资结算结果
+│   │   ├── RecruitmentTerms.cs     —— 招募文本解析结果
+│   │   ├── Session.cs              —— 整车记录、统计与手动修正
+│   │   └── TreasureReminder.cs     —— 提醒类型
 │   ├── Services/
-│   │   ├── DiagnosticService.cs   —— Debug 记录、复制与导出
-│   │   ├── NotificationService.cs —— 提醒发送与小队消息开关
-│   │   ├── Payroll.cs             —— 工资与挂件费用计算
-│   │   ├── RecruitmentParser.cs   —— 招募文本解析
-│   │   ├── TreasureParser.cs      —— 挖宝消息与掉落解析
-│   │   ├── TreasureProgress.cs    —— 宝库层数与召唤轮次记录
-│   │   └── TreasureRules.cs       —— 宝库区域、分配与保送提醒规则
+│   │   ├── DiagnosticService.cs    —— Debug 记录、复制与导出
+│   │   ├── NotificationService.cs  —— 提醒发送与小队消息开关
+│   │   ├── Payroll.cs              —— 工资、奖金与挂件费用计算
+│   │   ├── RecruitmentParser.cs    —— 招募文本解析
+│   │   ├── TreasureParser.cs       —— 挖宝消息与掉落解析
+│   │   ├── TreasureProgress.cs     —— 宝库层数与召唤轮次记录
+│   │   └── TreasureRules.cs        —— 宝库区域、分配与保送提醒规则
 │   ├── Maps/
-│   │   ├── MapLocation.cs         —— 宝图位置
-│   │   ├── MapProbe.cs            —— 宝图坐标读取
-│   │   ├── MapTracker.cs          —— 宝图标记、地图显示与位置发送
-│   │   └── TreasureMapReader.cs   —— 实际宝图类型识别
+│   │   ├── MapLocation.cs          —— 宝图位置与所属玩家
+│   │   ├── MapProbe.cs             —— 宝图坐标读取
+│   │   ├── MapTracker.cs           —— 宝图标记、位置收发与开箱移除
+│   │   ├── MapTravelService.cs     —— 宝藏点匹配、传送、骑乘与寻路
+│   │   ├── MapTravelStage.cs       —— 前往宝藏点的各阶段状态
+│   │   └── TreasureMapReader.cs    —— 实际宝图类型识别
 │   ├── Windows/
-│   │   └── MainWindow.cs          —— 掉落、结算、位置、历史与设置窗口
-│   ├── Plugin.cs                 —— 插件生命周期、指令与游戏事件
-│   ├── Configuration.cs          —— 插件设置与历史记录
-│   ├── TreasureLedger.csproj     —— 插件项目
-│   └── TreasureLedger.json       —— Dalamud 插件清单
-└── TreasureLedger.slnx            —— 解决方案
+│   │   └── MainWindow.cs           —— 掉落、结算、位置、历史与设置窗口
+│   ├── Plugin.cs                   —— 插件生命周期、指令与游戏事件
+│   ├── Configuration.cs            —— 插件设置、挖宝记录与队友宝图位置
+│   ├── TreasureLedger.csproj       —— 插件项目与版本声明
+│   ├── TreasureLedger.json         —— Dalamud 插件清单
+│   └── packages.lock.json          —— NuGet 依赖版本锁定
+└── images/
+    └── icon.png                    —— 插件图标
 ```
 
 ## 参考与致谢
